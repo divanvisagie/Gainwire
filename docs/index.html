@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gainwire</title>
+  <meta name="description" content="A digital guitar amp for Linux, built from nodes">
+  <link rel="stylesheet" href="https://divanv.com/css/styles.css">
+  <link rel="stylesheet" href="https://divanv.com/css/main.css">
+</head>
+<body>
+  <!--
+    gainwire.divanv.com doesn't serve this file as-is: Caddy renders it into
+    divanv.com's page shell (nav, footer, stylesheets), taking only what sits
+    between the content markers below plus the <title> and description above.
+    See the blog repo's build_project_shell and mimisbrunnr/heimdallr/caddy.
+    Keep both markers; the release workflow edits the download links in here.
+  -->
+  <div class="content">
+    <div class="post-content">
+<!-- content -->
+      <h2 class="subtitle">A digital guitar amp for Linux, built from nodes</h2>
+
+      <p>
+        <img src="screenshot.png" alt="Gainwire's node editor: Input, Gate, Shaper, EQ and Output wired in a row, with the note being played and its waveform along the bottom" class="framed">
+      </p>
+
+      <p>
+        <strong>Gainwire is a guitar amp that doesn't pretend to be one.</strong>
+        Plug your guitar into an audio interface and build the amp from nodes:
+        gain, EQ, filters, waveshapers, a bit crusher, gate, compressor, delay,
+        tremolo and a mixer, wired however you like, as many of each as you want.
+        There are no simulated valves or famous cabinets. An amp is an input, an
+        output and controls in between, so here the controls act on the waveform
+        itself: the Shaper's buttons change the curve the signal is pushed through.
+      </p>
+
+      <p>
+        <a href="https://github.com/divanvisagie/Gainwire">GitHub README</a> &bull;
+        <a href="https://github.com/divanvisagie/Gainwire/releases/latest">Releases</a> &bull;
+        <a href="https://crates.io/crates/gainwire">crates.io</a>
+      </p>
+
+      <h2>Download</h2>
+
+      <p>An AppImage for x86-64 Linux with PipeWire: one file, nothing to install.</p>
+      <p>
+        <a class="button" href="https://github.com/divanvisagie/Gainwire/releases/download/v0.1.0/Gainwire-0.1.0-x86_64.AppImage">Download AppImage (v0.1.0)</a>
+      </p>
+<p>Make it executable and run it:</p>
+<pre><code>chmod +x ./Gainwire-0.1.0-x86_64.AppImage
+./Gainwire-0.1.0-x86_64.AppImage</code></pre>
+
+      <p>
+        Older versions and release notes are on the
+        <a href="https://github.com/divanvisagie/Gainwire/releases">releases page</a>.
+      </p>
+
+      <p>
+        Or install from <a href="https://crates.io/crates/gainwire">crates.io</a>
+        (with the Rust toolchain and the PipeWire and ALSA headers:
+        <code>sudo apt install libpipewire-0.3-dev libasound2-dev libclang-dev pkg-config</code>):
+      </p>
+<pre><code>cargo install gainwire
+gainwire</code></pre>
+
+      <h2>What It Does</h2>
+
+      <ul>
+        <li>A node editor: drag nodes in from the palette, pull wires from outputs to inputs, any number of each node</li>
+        <li>Gain, EQ, Filter, Shaper (soft, hard, fold, rectify, square), Crush, Gate, Compressor, Delay, Tremolo and Mix</li>
+        <li>Knobs you drag, with Shift for fine control and a double-click to reset; every node can be bypassed</li>
+        <li>Input and output devices, and the input channel your guitar is on, picked at the bottom of the window</li>
+        <li>A strip that shows the note you're playing, how many cents off it is, and a scope of the sound</li>
+        <li>Low latency on PipeWire: about 8 ms there and back at 128 frames and 48 kHz</li>
+        <li>Skins and light/dark from <a href="https://sectorflabs.com/patina/">Patina</a>, with its own window frame</li>
+        <li>The rig is saved as you go</li>
+      </ul>
+
+      <h2>Development</h2>
+
+<pre><code>make                # list all targets
+make run            # run in a scratch config
+make check          # tests and clippy
+make appimage       # build the AppImage</code></pre>
+
+      <h2>Architecture</h2>
+
+      <p>
+        Design decisions are documented as they're made:
+      </p>
+
+      <ul>
+        <li><a href="adr/README.md">Architecture Decision Records</a></li>
+      </ul>
+
+      <h2>License</h2>
+
+      <p>BSD-3-Clause. See <a href="https://github.com/divanvisagie/Gainwire/blob/master/LICENSE">LICENSE</a>.</p>
+<!-- /content -->
+    </div>
+  </div>
+</body>
+</html>

@@ -14,6 +14,9 @@ valve.
 
 ![Gainwire](docs/screenshot.png)
 
+**Website and downloads: <https://gainwire.divanv.com>.** An AppImage for each release is on the
+[releases page](https://github.com/divanvisagie/Gainwire/releases), or `cargo install gainwire`.
+
 ## Using it
 
 - Pick the **Input** (and the channel your guitar is on) and the **Output** in the bar at the
@@ -47,7 +50,11 @@ make test-audio   # open the real default devices for a second, output at -60 dB
 make check        # tests and clippy
 make install      # install for the current user, under ~/.local
 make appimage     # build target/appimage/Gainwire-<version>-<arch>.AppImage
+make release      # tag, push and publish; CI builds the AppImage and updates the site
 ```
+
+The website is `docs/index.html`, served from GitHub Pages and rendered into divanv.com's layout at
+gainwire.divanv.com.
 
 Decisions are recorded in [`docs/adr`](docs/adr/README.md).
 

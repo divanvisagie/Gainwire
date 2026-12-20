@@ -28,4 +28,8 @@ audio thread. `make` lists the targets; `make check` before a commit.
   is top-aligned with labels made as tall as the combo boxes.
 - `GAINWIRE_DEMO_NOTE=<Hz>` fills the visualiser with a synthetic note, for `make screenshot`.
 - Editor behaviour is tested with real pointer events (see `editor::tests`), not `focus()` calls.
+- Releases: `make release` (as UnAmp's). `.github/workflows/release.yml` builds the AppImage,
+  publishes the release and runs `scripts/update-site-links.sh` on `docs/index.html`, the site.
+  Keep the site's `<!-- content -->` markers. Remotes: `origin` (urd) and `github`.
+- Screenshots are in Dark Orange (`make screenshot`).
 - Write an ADR (`.claude/skills/adr`) for decisions that are hard to reverse.

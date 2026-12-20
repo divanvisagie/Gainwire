@@ -339,6 +339,9 @@ impl eframe::App for App {
             patina::frame::shadow::request(frame);
         }
         let ctx = ui.ctx().clone();
+        // Characters the skin's fonts lack, such as the sharp in a note's name, from the system's
+        // fonts. Every frame, as a skin change sets the fonts afresh; once covered it's a lookup.
+        patina::fallback::cover(&ctx, "–…·→↔×♯");
         let now = ctx.input(|i| i.time);
         if let Some(devices) = self.devices_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.devices = Some(devices);

@@ -5,6 +5,11 @@ edition = "2024"
 license = "BSD-3-Clause"
 description = "A digital guitar amp for Linux: plug in, then wire up gain, EQ and waveshaping nodes instead of simulated tubes"
 repository = "https://github.com/divanvisagie/Gainwire"
+homepage = "https://gainwire.divanv.com"
+readme = "README.md"
+keywords = ["guitar", "amp", "audio", "effects", "egui"]
+categories = ["multimedia::audio"]
+exclude = ["docs/", "target/", ".claude/", ".github/", "scripts/"]
 
 [dependencies]
 cpal = { version = "0.18", features = ["pipewire"] }
@@ -12,7 +17,7 @@ dirs = "7"
 eframe = { version = "0.35", features = ["persistence"] }
 egui = "0.35"
 image = { version = "0.25", default-features = false, features = ["png"] }
-patina-ui = "0.1.19"
+patina-ui = { version = "0.1.20", features = ["fallback"] }
 rtrb = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

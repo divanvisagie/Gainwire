@@ -24,6 +24,8 @@ fn main() -> eframe::Result {
                 .with_min_inner_size([640.0, 400.0]),
             !config.system_title_bar,
         ),
+        // Small memory blocks, so a few windows don't exhaust an NVIDIA card's BAR1 (Patina's ADR-0040).
+        wgpu_options: patina::frame::wgpu(),
         ..Default::default()
     };
     eframe::run_native("gainwire", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, config)))))
