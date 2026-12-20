@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3f47"/>
+      <stop offset="1" stop-color="#1f2227"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8e4da"/>
+      <stop offset="1" stop-color="#c9c3b5"/>
+    </linearGradient>
+  </defs>
+  <!-- The amp: a box with a control panel and a speaker grille -->
+  <rect x="10" y="18" width="108" height="96" rx="12" fill="url(#body)"/>
+  <rect x="18" y="26" width="92" height="26" rx="5" fill="url(#panel)"/>
+  <circle cx="34" cy="39" r="7" fill="#2b2e34"/><line x1="34" y1="39" x2="38" y2="34" stroke="#f0a030" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="54" cy="39" r="7" fill="#2b2e34"/><line x1="54" y1="39" x2="49" y2="35" stroke="#f0a030" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="74" cy="39" r="7" fill="#2b2e34"/><line x1="74" y1="39" x2="74" y2="32" stroke="#f0a030" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="98" cy="39" r="3.5" fill="#ff5a3c"/>
+  <rect x="18" y="58" width="92" height="48" rx="5" fill="#15171b"/>
+  <!-- Two nodes joined by a wire, across the grille -->
+  <path d="M38 82 C 56 82, 72 70, 90 70" fill="none" stroke="#f0a030" stroke-width="4" stroke-linecap="round"/>
+  <rect x="24" y="72" width="18" height="20" rx="4" fill="#5a6270"/>
+  <rect x="86" y="60" width="18" height="20" rx="4" fill="#5a6270"/>
+  <circle cx="42" cy="82" r="4" fill="#f0a030"/>
+  <circle cx="86" cy="70" r="4" fill="#f0a030"/>
+</svg>

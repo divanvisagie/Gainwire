@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Gainwire
+GenericName=Guitar Amp
+Comment=A digital guitar amp: wire up gain, EQ and waveshaping nodes
+Exec=gainwire
+Icon=com.divanv.Gainwire
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=guitar;amp;amplifier;effects;pedal;audio;
+StartupNotify=true
+StartupWMClass=com.divanv.Gainwire
