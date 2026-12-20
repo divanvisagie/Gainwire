@@ -506,6 +506,16 @@ impl Editor {
                     eq(ui, node, &mut edits);
                     return;
                 }
+                if matches!(node.kind, Kind::Input | Kind::Output) {
+                    // Levels: a slider under the meter.
+                    ui.spacing_mut().slider_width = inner.width() - 112.0;
+                    for (index, spec) in node.kind.knobs().iter().enumerate() {
+                        if knob::slider(ui, spec, &mut node.knobs[index]).changed() {
+                            edits.push(Edit::Knob { id, index, value: node.knobs[index] });
+                        }
+                    }
+                    return;
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for (index, spec) in node.kind.knobs().iter().enumerate() {
@@ -766,15 +776,46 @@ mod tests {
         assert!((after - before - vec2(-100.0, 50.0)).length() < 1.0, "moved by {:?}", after - before);
     }
 
+    /// A rig with a Gain node, and where its knob's dial and value are.
+    fn gain_knob() -> (Rig, u32, Pos2, Pos2) {
+        let mut graph = input_and_output();
+        let gain = graph.add(Kind::Gain, [300.0, 300.0]);
+        let mut rig = Rig::new(graph);
+        rig.frame(vec![]);
+        let rect = rig.rect(Kind::Gain);
+        let left = rect.left() + 10.0 + knob::SIZE.x / 2.0;
+        let dial = pos2(left, rect.top() + HEADER + 20.0);
+        let value = pos2(left, rect.top() + HEADER + 60.0);
+        (rig, gain, dial, value)
+    }
+
     #[test]
     fn turning_a_knob_is_an_edit() {
-        let mut rig = Rig::new(input_and_output());
+        let (mut rig, gain, dial, _) = gain_knob();
+        rig.drag(dial, dial - vec2(0.0, 40.0));
+        assert!(
+            rig.edits.iter().any(|e| matches!(e, Edit::Knob { id, index: 0, .. } if *id == gain)),
+            "{:?}",
+            rig.edits
+        );
+    }
+
+    #[test]
+    fn a_typed_value_past_the_end_is_held_to_it() {
+        let (mut rig, gain, _, value) = gain_knob();
+        rig.button(value, true);
+        rig.button(value, false);
+        rig.frame(vec![Event::Text("999".into())]);
+        rig.frame(vec![Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }]);
         rig.frame(vec![]);
-        // The Output's Volume knob: below the header and the meter.
-        let rect = rig.rect(Kind::Output);
-        let knob = pos2(rect.left() + 10.0 + knob::SIZE.x / 2.0, rect.top() + HEADER + 30.0);
-        rig.drag(knob, knob - vec2(0.0, 40.0));
-        assert!(rig.edits.iter().any(|e| matches!(e, Edit::Knob { index: 0, .. })), "{:?}", rig.edits);
+        assert_eq!(rig.graph.node(gain).unwrap().knobs[0], 24.0);
+        assert!(rig.edits.contains(&Edit::Knob { id: gain, index: 0, value: 24.0 }));
     }
 
     #[test]
