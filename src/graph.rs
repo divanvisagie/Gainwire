@@ -251,11 +251,13 @@ impl Default for Graph {
     /// A clean channel with a little grit: Input → Gate → Shaper → EQ → Output.
     fn default() -> Self {
         let mut graph = Graph { nodes: Vec::new(), wires: Vec::new(), next_id: 1 };
-        let input = graph.add(Kind::Input, [16.0, 120.0]);
-        let gate = graph.add(Kind::Gate, [226.0, 40.0]);
-        let shaper = graph.add(Kind::Shaper, [436.0, 120.0]);
-        let eq = graph.add(Kind::Eq, [646.0, 40.0]);
-        let output = graph.add(Kind::Output, [966.0, 120.0]);
+        // Gate under Input, Shaper and EQ across, Output under the EQ: it fits
+        // beside the palette in a small window.
+        let input = graph.add(Kind::Input, [16.0, 24.0]);
+        let gate = graph.add(Kind::Gate, [16.0, 180.0]);
+        let shaper = graph.add(Kind::Shaper, [260.0, 40.0]);
+        let eq = graph.add(Kind::Eq, [500.0, 24.0]);
+        let output = graph.add(Kind::Output, [556.0, 300.0]);
         for (from, to) in [(input, gate), (gate, shaper), (shaper, eq), (eq, output)] {
             graph.connect(from, to, 0);
         }

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 const WIDTH: f32 = 196.0;
 /// The EQ, wide enough for a slider per band.
-const EQ_WIDTH: f32 = 306.0;
+const EQ_WIDTH: f32 = 250.0;
 const EQ_HEIGHT: f32 = 132.0;
 /// The title bar: a row of HEADER_ROW, padded inside it.
 const HEADER: f32 = 34.0;
@@ -522,8 +522,11 @@ impl Editor {
                     return;
                 }
                 if matches!(node.kind, Kind::Input | Kind::Output) {
-                    // Levels: a slider under the meter.
-                    ui.spacing_mut().slider_width = 96.0;
+                    // Levels: a slider under the meter, its name above it so
+                    // the slider and its value fit the node's usual width. Set
+                    // from that, not from the node as it is, or a node grown
+                    // to fit it would grow its slider too, and so on.
+                    ui.spacing_mut().slider_width = WIDTH - 20.0 - 72.0;
                     for (index, spec) in node.kind.knobs().iter().enumerate() {
                         if knob::slider(ui, spec, &mut node.knobs[index]).changed() {
                             edits.push(Edit::Knob { id, index, value: node.knobs[index] });
@@ -819,8 +822,12 @@ mod tests {
     fn a_node_grows_to_hold_a_row_too_wide_for_it() {
         let mut rig = Rig::new(input_and_output());
         rig.frame(vec![]);
-        rig.frame(vec![]);
-        // Output's Volume slider, its value and its name don't fit in WIDTH.
+        assert_eq!(rig.rect(Kind::Output).width(), WIDTH, "it fits as it is");
+        // In big text, the Volume slider's value no longer fits.
+        rig.ctx.all_styles_mut(|style| style.text_styles.values_mut().for_each(|font| font.size *= 2.0));
+        for _ in 0..3 {
+            rig.frame(vec![]);
+        }
         let grown = rig.rect(Kind::Output).width();
         assert!(grown > WIDTH, "{grown}");
         rig.frame(vec![]);

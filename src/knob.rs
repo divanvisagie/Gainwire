@@ -172,10 +172,10 @@ pub fn knob(ui: &mut Ui, spec: &Knob, value: &mut f32) -> Response {
 /// A level as a horizontal slider, its value typed by clicking it and held
 /// to the range; double-click the slider to reset.
 pub fn slider(ui: &mut Ui, spec: &Knob, value: &mut f32) -> Response {
+    ui.label(egui::RichText::new(spec.name).small());
     let mut response = ui.add(
         egui::Slider::new(value, spec.min..=spec.max)
             .logarithmic(spec.log)
-            .text(spec.name)
             .custom_formatter(|v, _| format(spec, v as f32))
             .custom_parser(|text| parse(spec, text).map(f64::from)),
     );
