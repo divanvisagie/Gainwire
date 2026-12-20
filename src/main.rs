@@ -8,6 +8,7 @@ mod dsp;
 mod editor;
 mod graph;
 mod knob;
+mod tuner;
 
 fn main() -> eframe::Result {
     let config = config::Config::load();

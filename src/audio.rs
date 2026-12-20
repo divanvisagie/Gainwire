@@ -106,6 +106,8 @@ pub struct Engine {
     commands: rtrb::Producer<Command>,
     /// Plans the audio thread is done with, to drop here.
     trash: rtrb::Consumer<Box<Plan>>,
+    /// Input and output samples, for the visualiser.
+    pub taps: rtrb::Consumer<[f32; 2]>,
     pub rate: u32,
     pub buffer: u32,
     pub input_name: String,
@@ -153,6 +155,7 @@ impl Engine {
         }
         let (commands, command_rx) = rtrb::RingBuffer::new(1024);
         let (trash_tx, trash) = rtrb::RingBuffer::new(64);
+        let (taps_tx, taps) = rtrb::RingBuffer::new(16384);
 
         let on_error = |error: &Arc<Mutex<Option<String>>>| {
             let error = error.clone();
@@ -193,6 +196,7 @@ impl Engine {
             target: settings.buffer as usize * 2,
             commands: command_rx,
             trash: trash_tx,
+            taps: taps_tx,
             plan: Box::new(plan(rate as f32)),
             meters: meters.clone(),
             channels: out_stream_config.channels as usize,
@@ -223,6 +227,7 @@ impl Engine {
             _output: output_stream,
             commands,
             trash,
+            taps,
             rate,
             buffer: actual,
             meters,
@@ -277,6 +282,8 @@ struct Player {
     target: usize,
     commands: rtrb::Consumer<Command>,
     trash: rtrb::Producer<Box<Plan>>,
+    /// To the visualiser; when it's full (the window is hidden), samples are dropped.
+    taps: rtrb::Producer<[f32; 2]>,
     plan: Box<Plan>,
     meters: Arc<Meters>,
     channels: usize,
@@ -335,6 +342,9 @@ impl Player {
             }
             self.plan.process(&self.input[..n], &mut self.output[..n]);
             Meters::peak(&self.meters.output, &self.output[..n]);
+            for (i, o) in self.input[..n].iter().zip(&self.output[..n]) {
+                let _ = self.taps.push([*i, *o]);
+            }
             for (frame, y) in chunk.chunks_mut(self.channels).zip(&self.output[..n]) {
                 if y.abs() > 1.0 {
                     self.meters.clipped.store(true, Ordering::Relaxed);

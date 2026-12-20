@@ -12,6 +12,7 @@ pub struct Config {
     pub skin: Option<String>,
     pub system_title_bar: bool,
     pub audio: Settings,
+    pub visualiser: crate::tuner::Settings,
 }
 
 fn config_path() -> Option<PathBuf> {

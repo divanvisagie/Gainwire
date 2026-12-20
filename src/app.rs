@@ -6,6 +6,7 @@ use crate::config::{self, Config};
 use crate::dsp::Plan;
 use crate::editor::{Edit, Editor, Levels};
 use crate::graph::Graph;
+use crate::tuner::Analyser;
 use patina::frame::{self, TitleBar};
 use patina::skin::{self, Skin};
 use std::collections::HashSet;
@@ -26,6 +27,7 @@ enum Action {
     Power(bool),
     Audio(audio::Settings),
     RefreshDevices,
+    Visualiser(bool),
 }
 
 pub struct App {
@@ -43,6 +45,7 @@ pub struct App {
     devices: Option<Devices>,
     devices_rx: Option<mpsc::Receiver<Devices>>,
     levels: Levels,
+    analyser: Analyser,
     /// When the rig last changed and isn't saved yet.
     unsaved_since: Option<f64>,
     screenshot: Option<PathBuf>,
@@ -70,6 +73,10 @@ impl App {
             devices: None,
             devices_rx: None,
             levels: Levels::default(),
+            analyser: std::env::var("GAINWIRE_DEMO_NOTE")
+                .ok()
+                .and_then(|f| f.parse().ok())
+                .map_or_else(Analyser::default, |f| Analyser::demo(f, 440.0)),
             unsaved_since: None,
             screenshot: std::env::var_os("GAINWIRE_SCREENSHOT").map(PathBuf::from),
         };
@@ -177,6 +184,10 @@ impl App {
             let mut system = self.config.system_title_bar;
             if ui.checkbox(&mut system, "System Title Bar").changed() {
                 actions.push(Action::SystemTitleBar(system));
+            }
+            let mut shown = self.config.visualiser.shown;
+            if ui.checkbox(&mut shown, "Visualiser").changed() {
+                actions.push(Action::Visualiser(shown));
             }
         });
         ui.menu_button("Skins", |ui| {
@@ -338,13 +349,15 @@ impl eframe::App for App {
         }
         if let Some(engine) = &mut self.engine {
             engine.collect();
+            self.analyser.feed(&mut engine.taps, engine.rate as f32, self.config.visualiser.a4, now);
             let (input, output) = engine.meters.take();
             // Peaks rise at once and fall back slowly.
             self.levels.input = input.max(self.levels.input * 0.85);
             self.levels.output = output.max(self.levels.output * 0.85);
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
-        } else {
+        } else if self.levels.output > 0.0 || self.levels.input > 0.0 {
             self.levels = Levels::default();
+            self.analyser.clear();
         }
 
         let custom_frame = !self.config.system_title_bar;
@@ -416,9 +429,23 @@ impl eframe::App for App {
                     }
                 }
                 Action::RefreshDevices => self.refresh_devices(&ctx),
+                Action::Visualiser(shown) => {
+                    self.config.visualiser.shown = shown;
+                    self.config.save();
+                }
             }
         }
 
+        if self.config.visualiser.shown {
+            let running = self.engine.is_some();
+            let changed = egui::Panel::bottom("visualiser")
+                .exact_size(104.0)
+                .show(ui, |ui| self.analyser.show(ui, &mut self.config.visualiser, running))
+                .inner;
+            if changed {
+                self.config.save();
+            }
+        }
         egui::Panel::right("palette").resizable(true).default_size(200.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.editor.palette(ui));
         });

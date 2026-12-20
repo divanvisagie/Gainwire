@@ -23,6 +23,9 @@ valve.
   move or remove it.
 - Turn knobs by dragging up and down; Shift is finer, double-click resets.
 - **On** in a node's header bypasses it. Right-click a node to duplicate or delete it.
+- The strip above the device bar shows the note you're playing, how many cents off it is, and a
+  scope of the input or output. Set A4 there if you tune to something other than 440 Hz; hide it
+  under **View → Visualiser**.
 - **Audio → Buffer** trades latency for safety: 128 frames at 48 kHz is about 8 ms there and back.
 
 The rig is saved as you go, in `~/.local/share/gainwire/rig.json`.

@@ -72,8 +72,8 @@ appimage: ## Build target/appimage/Gainwire-<version>-<arch>.AppImage
 screenshot: build ## Regenerate docs/screenshot-*.png in a scratch config
 	@rm -rf target/scratch-config target/scratch-data
 	@mkdir -p docs target/scratch-config target/scratch-data
-	$(SCRATCH_ENV) GAINWIRE_SCREENSHOT=docs/screenshot.png target/release/gainwire
-	$(SCRATCH_ENV) GAINWIRE_SCREENSHOT=docs/screenshot-dark-orange.png GAINWIRE_SKIN="Dark Orange" target/release/gainwire
+	$(SCRATCH_ENV) GAINWIRE_SCREENSHOT=docs/screenshot.png GAINWIRE_DEMO_NOTE=110.6 target/release/gainwire
+	$(SCRATCH_ENV) GAINWIRE_SCREENSHOT=docs/screenshot-dark-orange.png GAINWIRE_DEMO_NOTE=110.6 GAINWIRE_SKIN="Dark Orange" target/release/gainwire
 
 clean: ## Remove build output
 	cargo clean
