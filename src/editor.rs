@@ -119,14 +119,29 @@ struct Spring {
     normal: Vec2,
     velocity: Vec2,
     turn: Vec2,
+    /// Where it was headed last: the side, the place along it, and the spot.
+    side: Side,
+    slot: usize,
+    target: Vec2,
 }
 
 impl Spring {
     const STIFFNESS: f32 = 260.0;
     const DAMPING: f32 = 12.0;
 
-    /// Moves toward `at` and `normal` by `dt` seconds; false once settled there.
-    fn step(&mut self, at: Vec2, normal: Vec2, dt: f32) -> bool {
+    fn new(side: Side, slot: usize, at: Vec2) -> Self {
+        Spring { at, normal: side.normal(), velocity: Vec2::ZERO, turn: Vec2::ZERO, side, slot, target: at }
+    }
+
+    /// Moves toward `at`, the `slot`th place on `side`, by `dt` seconds;
+    /// false once settled there. When only the node's size moved it, as when
+    /// the node grows, it follows at once: a change of place swings.
+    fn step(&mut self, side: Side, slot: usize, at: Vec2, dt: f32) -> bool {
+        if (side, slot) == (self.side, self.slot) {
+            self.at += at - self.target;
+        }
+        (self.side, self.slot, self.target) = (side, slot, at);
+        let normal = side.normal();
         const STEPS: usize = 4;
         let h = dt / STEPS as f32;
         for _ in 0..STEPS {
@@ -140,7 +155,7 @@ impl Spring {
             || (normal - self.normal).length() > 0.002
             || self.turn.length() > 0.01;
         if !moving {
-            *self = Spring { at, normal, velocity: Vec2::ZERO, turn: Vec2::ZERO };
+            *self = Spring::new(side, slot, at);
         }
         moving
     }
@@ -149,12 +164,8 @@ impl Spring {
 /// A port's position on screen and the way its wire leaves it.
 fn port(ports: &HashMap<(u32, Option<usize>), Spring>, rect: Rect, key: (u32, Option<usize>)) -> (Pos2, Vec2) {
     let side = if key.1.is_some() { Side::Left } else { Side::Right };
-    let spring = ports.get(&key).copied().unwrap_or(Spring {
-        at: side.slot(rect.size(), key.1.unwrap_or(0)),
-        normal: side.normal(),
-        velocity: Vec2::ZERO,
-        turn: Vec2::ZERO,
-    });
+    let slot = key.1.unwrap_or(0);
+    let spring = ports.get(&key).copied().unwrap_or(Spring::new(side, slot, side.slot(rect.size(), slot)));
     (rect.min + spring.at, spring.normal)
 }
 
@@ -381,10 +392,8 @@ impl Editor {
         for node in &graph.nodes {
             let rect = rects[&node.id];
             let mut spring = |key, side: Side, slot| {
-                let (at, normal) = (side.slot(rect.size(), slot), side.normal());
-                let spring =
-                    self.ports.entry(key).or_insert(Spring { at, normal, velocity: Vec2::ZERO, turn: Vec2::ZERO });
-                spring.step(at, normal, dt)
+                let at = side.slot(rect.size(), slot);
+                self.ports.entry(key).or_insert(Spring::new(side, slot, at)).step(side, slot, at, dt)
             };
             let mut out = None;
             if node.kind.has_output() {
@@ -508,7 +517,7 @@ impl Editor {
                 }
                 if matches!(node.kind, Kind::Input | Kind::Output) {
                     // Levels: a slider under the meter.
-                    ui.spacing_mut().slider_width = inner.width() - 112.0;
+                    ui.spacing_mut().slider_width = 96.0;
                     for (index, spec) in node.kind.knobs().iter().enumerate() {
                         if knob::slider(ui, spec, &mut node.knobs[index]).changed() {
                             edits.push(Edit::Knob { id, index, value: node.knobs[index] });
@@ -537,8 +546,15 @@ impl Editor {
                     });
                 }
             });
-            let height = content.response.rect.bottom() - rect.top() + 8.0;
-            self.sizes.insert(id, vec2(width(node.kind), height.max(HEADER + PORT_GAP * node.kind.inputs() as f32)));
+            // The node grows to hold what's in it, rather than clipping it.
+            let used = content.response.rect;
+            let size = vec2(
+                width(node.kind).max(used.right() - rect.left() + 10.0).ceil(),
+                (used.bottom() - rect.top() + 8.0).max(HEADER + PORT_GAP * node.kind.inputs() as f32),
+            );
+            if self.sizes.insert(id, size).is_some_and(|old| (old - size).length() > 0.5) {
+                ui.ctx().request_repaint();
+            }
 
             // Ports last, so they're on top of the node.
             for port in 0..node.kind.inputs() {
@@ -787,6 +803,18 @@ mod tests {
         let dial = pos2(left, rect.top() + HEADER + 20.0);
         let value = pos2(left, rect.top() + HEADER + 60.0);
         (rig, gain, dial, value)
+    }
+
+    #[test]
+    fn a_node_grows_to_hold_a_row_too_wide_for_it() {
+        let mut rig = Rig::new(input_and_output());
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        // Output's Volume slider, its value and its name don't fit in WIDTH.
+        let grown = rig.rect(Kind::Output).width();
+        assert!(grown > WIDTH, "{grown}");
+        rig.frame(vec![]);
+        assert_eq!(rig.rect(Kind::Output).width(), grown, "it settles");
     }
 
     #[test]
