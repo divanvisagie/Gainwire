@@ -22,12 +22,13 @@ install -Dm755 target/release/gainwire "$APPDIR/usr/bin/gainwire"
 install -Dm644 packaging/linux/$APP_ID.desktop "$APPDIR/usr/share/applications/$APP_ID.desktop"
 install -Dm644 packaging/linux/gainwire.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
 install -Dm644 assets/gainwire-128.png "$APPDIR/usr/share/icons/hicolor/128x128/apps/$APP_ID.png"
+install -Dm644 assets/gainwire-256.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
 
 # appimagetool wants the launcher and icon at the top, and AppRun to start the app.
 cp "$APPDIR/usr/share/applications/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
 cp packaging/linux/gainwire.svg "$APPDIR/$APP_ID.svg"
 # .DirIcon, the AppImage's own icon for file managers, must be a PNG.
-cp assets/gainwire-128.png "$APPDIR/$APP_ID.png"
+cp assets/gainwire-256.png "$APPDIR/$APP_ID.png"
 ln -s "$APP_ID.png" "$APPDIR/.DirIcon"
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh

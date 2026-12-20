@@ -50,8 +50,9 @@ test-audio: ## Open the real default devices for a second, the output at -60 dB
 check: test ## Run the tests and clippy
 	cargo clippy --all-targets -- -D warnings
 
-icons: ## Render assets/gainwire-128.png from packaging/linux/gainwire.svg
+icons: ## Render assets/gainwire-128.png and -256.png from packaging/linux/gainwire.svg
 	cargo run -q --example render_icon -- 128 assets/gainwire-128.png
+	cargo run -q --example render_icon -- 256 assets/gainwire-256.png
 
 icon: ## docs/icon.png: the app icon at 120 px, for the README
 	scripts/icon.sh
@@ -70,12 +71,13 @@ stage:
 	install -Dm755 target/release/gainwire $(DESTDIR)$(BINDIR)/gainwire
 	install -Dm644 packaging/linux/gainwire.svg $(DESTDIR)$(ICONDIR)/scalable/apps/$(APP_ID).svg
 	install -Dm644 assets/gainwire-128.png $(DESTDIR)$(ICONDIR)/128x128/apps/$(APP_ID).png
+	install -Dm644 assets/gainwire-256.png $(DESTDIR)$(ICONDIR)/256x256/apps/$(APP_ID).png
 	install -d $(DESTDIR)$(APPSDIR)
 	sed 's|^Exec=gainwire|Exec=$(BINDIR)/gainwire|' packaging/linux/$(APP_ID).desktop > $(DESTDIR)$(APPSDIR)/$(APP_ID).desktop
 
 uninstall: ## Remove what make install put in place
 	rm -f $(BINDIR)/gainwire $(APPSDIR)/$(APP_ID).desktop
-	rm -f $(ICONDIR)/scalable/apps/$(APP_ID).svg $(ICONDIR)/128x128/apps/$(APP_ID).png
+	rm -f $(ICONDIR)/scalable/apps/$(APP_ID).svg $(ICONDIR)/128x128/apps/$(APP_ID).png $(ICONDIR)/256x256/apps/$(APP_ID).png
 	-update-desktop-database -q $(APPSDIR)
 	-@test ! -f $(ICONDIR)/icon-theme.cache || gtk-update-icon-cache -q -t -f $(ICONDIR)
 
