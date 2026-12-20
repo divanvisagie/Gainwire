@@ -52,20 +52,113 @@ pub struct Editor {
     pub selected: Option<u32>,
     /// Where the canvas menu was opened, in canvas coordinates.
     menu_at: Option<Pos2>,
+    /// Each port, keyed by node and input (`None` for the output), springing
+    /// to the side of its node that faces the node it's wired to.
+    ports: HashMap<(u32, Option<usize>), Spring>,
 }
 
-fn input_port(rect: Rect, port: usize) -> Pos2 {
-    pos2(rect.left(), rect.top() + HEADER / 2.0 + port as f32 * PORT_GAP)
+/// A side of a node, where its ports sit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Side {
+    Left,
+    Top,
+    Bottom,
+    Right,
 }
 
-fn output_port(rect: Rect) -> Pos2 {
-    pos2(rect.right(), rect.top() + HEADER / 2.0)
+impl Side {
+    /// In order of preference when sides tie, the last first.
+    const ALL: [Side; 4] = [Side::Left, Side::Top, Side::Bottom, Side::Right];
+
+    fn normal(self) -> Vec2 {
+        match self {
+            Side::Left => vec2(-1.0, 0.0),
+            Side::Right => vec2(1.0, 0.0),
+            Side::Top => vec2(0.0, -1.0),
+            Side::Bottom => vec2(0.0, 1.0),
+        }
+    }
+
+    /// The side of `from` that faces `to`: left or right while there's room
+    /// between them across, else top or bottom, so the wire never has to run
+    /// behind either box.
+    fn facing(from: Rect, to: Rect) -> Side {
+        if to.left() > from.right() {
+            Side::Right
+        } else if to.right() < from.left() {
+            Side::Left
+        } else if to.center().y >= from.center().y {
+            Side::Bottom
+        } else {
+            Side::Top
+        }
+    }
+
+    /// The `k`th port position along this side, from the node's top left.
+    fn slot(self, size: Vec2, k: usize) -> Vec2 {
+        let down = HEADER / 2.0 + k as f32 * PORT_GAP;
+        let across = size.x / 2.0 + k as f32 * PORT_GAP;
+        match self {
+            Side::Left => vec2(0.0, down),
+            Side::Right => vec2(size.x, down),
+            Side::Top => vec2(across, 0.0),
+            Side::Bottom => vec2(across, size.y),
+        }
+    }
 }
 
-fn wire(from: Pos2, to: Pos2, stroke: Stroke) -> egui::Shape {
-    let bend = ((to.x - from.x).abs() / 2.0).max(40.0);
+/// A port's place and the way its wire leaves, sprung so a port that changes
+/// side swings there with a little overshoot.
+#[derive(Clone, Copy)]
+struct Spring {
+    at: Vec2,
+    normal: Vec2,
+    velocity: Vec2,
+    turn: Vec2,
+}
+
+impl Spring {
+    const STIFFNESS: f32 = 260.0;
+    const DAMPING: f32 = 12.0;
+
+    /// Moves toward `at` and `normal` by `dt` seconds; false once settled there.
+    fn step(&mut self, at: Vec2, normal: Vec2, dt: f32) -> bool {
+        const STEPS: usize = 4;
+        let h = dt / STEPS as f32;
+        for _ in 0..STEPS {
+            self.velocity += ((at - self.at) * Self::STIFFNESS - self.velocity * Self::DAMPING) * h;
+            self.at += self.velocity * h;
+            self.turn += ((normal - self.normal) * Self::STIFFNESS - self.turn * Self::DAMPING) * h;
+            self.normal += self.turn * h;
+        }
+        let moving = (at - self.at).length() > 0.1
+            || self.velocity.length() > 1.0
+            || (normal - self.normal).length() > 0.002
+            || self.turn.length() > 0.01;
+        if !moving {
+            *self = Spring { at, normal, velocity: Vec2::ZERO, turn: Vec2::ZERO };
+        }
+        moving
+    }
+}
+
+/// A port's position on screen and the way its wire leaves it.
+fn port(ports: &HashMap<(u32, Option<usize>), Spring>, rect: Rect, key: (u32, Option<usize>)) -> (Pos2, Vec2) {
+    let side = if key.1.is_some() { Side::Left } else { Side::Right };
+    let spring = ports.get(&key).copied().unwrap_or(Spring {
+        at: side.slot(rect.size(), key.1.unwrap_or(0)),
+        normal: side.normal(),
+        velocity: Vec2::ZERO,
+        turn: Vec2::ZERO,
+    });
+    (rect.min + spring.at, spring.normal)
+}
+
+/// A wire leaving `from` along its normal and coming into `to` along its own.
+fn wire((from, out): (Pos2, Vec2), (to, into): (Pos2, Vec2), stroke: Stroke) -> egui::Shape {
+    let bend = (from.distance(to) / 2.0).max(40.0);
     egui::epaint::CubicBezierShape::from_points_stroke(
-        [from, from + vec2(bend, 0.0), to - vec2(bend, 0.0), to],
+        [from, from + out * bend, to + into * bend, to],
         false,
         Color32::TRANSPARENT,
         stroke,
@@ -149,13 +242,56 @@ impl Editor {
             Rect::from_min_size(pos2(node.pos[0], node.pos[1]) + origin, size)
         };
 
+        // Each port moves to the side of its node facing what it's wired to:
+        // an input faces its source (or, unwired, the node a wire is being
+        // pulled from), an output the side most of its wires go to.
+        let rects: HashMap<u32, Rect> = graph.nodes.iter().map(|n| (n.id, rect_of(&self.sizes, n))).collect();
+        let pointer = ui.ctx().pointer_latest_pos();
+        let dt = ui.input(|i| i.stable_dt).min(1.0 / 30.0);
+        let mut moving = false;
+        for node in &graph.nodes {
+            let rect = rects[&node.id];
+            let mut spring = |key, side: Side, slot| {
+                let (at, normal) = (side.slot(rect.size(), slot), side.normal());
+                let spring =
+                    self.ports.entry(key).or_insert(Spring { at, normal, velocity: Vec2::ZERO, turn: Vec2::ZERO });
+                spring.step(at, normal, dt)
+            };
+            let mut out = None;
+            if node.kind.has_output() {
+                let mut votes = [0; 4];
+                for w in graph.wires.iter().filter(|w| w.from == node.id) {
+                    if let Some(to) = rects.get(&w.to) {
+                        votes[Side::facing(rect, *to) as usize] += 1;
+                    }
+                }
+                if self.pulling == Some(node.id)
+                    && let Some(p) = pointer
+                {
+                    votes[Side::facing(rect, Rect::from_min_size(p, Vec2::ZERO)) as usize] += 1;
+                }
+                let side = Side::ALL.into_iter().max_by_key(|s| votes[*s as usize]).unwrap_or(Side::Right);
+                moving |= spring((node.id, None), side, 0);
+                out = Some(side);
+            }
+            for p in 0..node.kind.inputs() {
+                let source = graph.wire_into(node.id, p).map(|w| w.from).or(self.pulling).filter(|&s| s != node.id);
+                let side = source.and_then(|s| rects.get(&s)).map_or(Side::Left, |from| Side::facing(rect, *from));
+                moving |= spring((node.id, Some(p)), side, p + usize::from(out == Some(side)));
+            }
+        }
+        if moving {
+            ui.ctx().request_repaint();
+        }
+
         let accent = visuals.selection.bg_fill;
         for w in &graph.wires {
-            let (Some(a), Some(b)) = (graph.node(w.from), graph.node(w.to)) else { continue };
-            let stroke = Stroke::new(3.0, if a.bypass && b.bypass { visuals.weak_text_color() } else { accent });
+            let (Some(a), Some(b)) = (rects.get(&w.from), rects.get(&w.to)) else { continue };
+            let bypassed = graph.node(w.from).is_some_and(|n| n.bypass) && graph.node(w.to).is_some_and(|n| n.bypass);
+            let stroke = Stroke::new(3.0, if bypassed { visuals.weak_text_color() } else { accent });
             painter.add(wire(
-                output_port(rect_of(&self.sizes, a)),
-                input_port(rect_of(&self.sizes, b), w.port),
+                port(&self.ports, *a, (w.from, None)),
+                port(&self.ports, *b, (w.to, Some(w.port))),
                 stroke,
             ));
         }
@@ -263,7 +399,7 @@ impl Editor {
 
             // Ports last, so they're on top of the node.
             for port in 0..node.kind.inputs() {
-                let at = input_port(rect, port);
+                let (at, _) = self::port(&self.ports, rect, (id, Some(port)));
                 let response = ui.interact(
                     Rect::from_center_size(at, Vec2::splat(18.0)),
                     Id::new(("in", id, port)),
@@ -277,7 +413,7 @@ impl Editor {
                 }
             }
             if node.kind.has_output() {
-                let at = output_port(rect);
+                let (at, _) = port(&self.ports, rect, (id, None));
                 let response =
                     ui.interact(Rect::from_center_size(at, Vec2::splat(18.0)), Id::new(("out", id)), Sense::drag());
                 let fill = if response.hovered() { accent } else { visuals.window_fill };
@@ -301,13 +437,13 @@ impl Editor {
             let pointer = ui.ctx().pointer_latest_pos();
             let released = ui.input(|i| i.pointer.any_released());
             if let (Some(node), Some(pointer)) = (graph.node(from), pointer) {
-                let start = output_port(rect_of(&self.sizes, node));
+                let start = port(&self.ports, rect_of(&self.sizes, node), (from, None));
                 let target =
                     graph.nodes.iter().flat_map(|n| (0..n.kind.inputs()).map(move |p| (n, p))).find_map(|(n, p)| {
-                        let at = input_port(rect_of(&self.sizes, n), p);
-                        (at.distance(pointer) < 14.0).then_some((n.id, p, at))
+                        let at = port(&self.ports, rect_of(&self.sizes, n), (n.id, Some(p)));
+                        (at.0.distance(pointer) < 14.0).then_some((n.id, p, at))
                     });
-                let end = target.map_or(pointer, |t| t.2);
+                let end = target.map_or((pointer, Vec2::ZERO), |t| t.2);
                 painter.add(wire(start, end, Stroke::new(3.0, accent.gamma_multiply(0.7))));
                 if released {
                     if let Some((to, port, _)) = target
@@ -341,6 +477,7 @@ impl Editor {
             && graph.remove(id)
         {
             self.sizes.remove(&id);
+            self.ports.retain(|key, _| key.0 != id);
             if self.selected == Some(id) {
                 self.selected = None;
             }
@@ -441,6 +578,15 @@ mod tests {
         }
     }
 
+    /// Where ports sit before anything is wired.
+    fn output_port(rect: Rect) -> Pos2 {
+        rect.min + Side::Right.slot(rect.size(), 0)
+    }
+
+    fn input_port(rect: Rect, port: usize) -> Pos2 {
+        rect.min + Side::Left.slot(rect.size(), port)
+    }
+
     fn input_and_output() -> Graph {
         let mut graph = Graph::default();
         let ids: Vec<u32> =
@@ -496,5 +642,28 @@ mod tests {
         let knob = pos2(rect.left() + 10.0 + knob::SIZE.x / 2.0, rect.top() + HEADER + 30.0);
         rig.drag(knob, knob - vec2(0.0, 40.0));
         assert!(rig.edits.iter().any(|e| matches!(e, Edit::Knob { index: 0, .. })), "{:?}", rig.edits);
+    }
+
+    #[test]
+    fn ports_move_to_the_sides_that_face_each_other_and_back() {
+        let mut graph = input_and_output();
+        let input = graph.nodes.iter().find(|n| n.kind == Kind::Input).unwrap().id;
+        let output = graph.nodes.iter().find(|n| n.kind == Kind::Output).unwrap().id;
+        assert!(graph.connect(input, output, 0));
+        // Output straight below Input.
+        let below = graph.node(input).unwrap().pos;
+        graph.node_mut(output).unwrap().pos = [below[0], below[1] + 300.0];
+        let mut rig = Rig::new(graph);
+        for _ in 0..60 {
+            rig.frame(vec![]);
+        }
+        assert!((rig.editor.ports[&(input, None)].normal - Side::Bottom.normal()).length() < 0.01);
+        assert!((rig.editor.ports[&(output, Some(0))].normal - Side::Top.normal()).length() < 0.01);
+        rig.graph.disconnect(output, 0);
+        for _ in 0..60 {
+            rig.frame(vec![]);
+        }
+        assert!((rig.editor.ports[&(output, Some(0))].normal - Side::Left.normal()).length() < 0.01);
+        assert!((rig.editor.ports[&(input, None)].normal - Side::Right.normal()).length() < 0.01);
     }
 }
