@@ -38,6 +38,9 @@ pub struct Switch {
     pub options: &'static [&'static str],
 }
 
+/// The graphic EQ's bands, an octave apart from 31 Hz to 16 kHz (ISO 266).
+pub const EQ_BANDS: [f32; 10] = [31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
+
 const fn knob(name: &'static str, min: f32, max: f32, default: f32, unit: &'static str) -> Knob {
     Knob { name, min, max, default, unit, log: false }
 }
@@ -83,7 +86,7 @@ impl Kind {
             Kind::Input => "The guitar, from the input device",
             Kind::Output => "To the output device",
             Kind::Gain => "Louder or quieter",
-            Kind::Eq => "Bass, middle and treble",
+            Kind::Eq => "Ten bands, an octave apart",
             Kind::Filter => "Cut or ring one band",
             Kind::Shaper => "Bend the waveform: soft, hard, folded, rectified or square",
             Kind::Crush => "Fewer bits and a lower sample rate",
@@ -112,10 +115,16 @@ impl Kind {
         const OUTPUT: &[Knob] = &[knob("Volume", -60.0, 6.0, -12.0, "dB")];
         const GAIN: &[Knob] = &[knob("Gain", -48.0, 24.0, 0.0, "dB")];
         const EQ: &[Knob] = &[
-            knob("Bass", -15.0, 15.0, 0.0, "dB"),
-            knob("Middle", -15.0, 15.0, 0.0, "dB"),
-            knob("Treble", -15.0, 15.0, 0.0, "dB"),
-            log_knob("Mid Freq", 200.0, 5000.0, 800.0, "Hz"),
+            knob("31", -12.0, 12.0, 0.0, "dB"),
+            knob("63", -12.0, 12.0, 0.0, "dB"),
+            knob("125", -12.0, 12.0, 0.0, "dB"),
+            knob("250", -12.0, 12.0, 0.0, "dB"),
+            knob("500", -12.0, 12.0, 0.0, "dB"),
+            knob("1k", -12.0, 12.0, 0.0, "dB"),
+            knob("2k", -12.0, 12.0, 0.0, "dB"),
+            knob("4k", -12.0, 12.0, 0.0, "dB"),
+            knob("8k", -12.0, 12.0, 0.0, "dB"),
+            knob("16k", -12.0, 12.0, 0.0, "dB"),
         ];
         const FILTER: &[Knob] =
             &[log_knob("Freq", 20.0, 20000.0, 1000.0, "Hz"), log_knob("Resonance", 0.3, 12.0, 0.707, "Q")];
@@ -163,10 +172,13 @@ impl Kind {
     }
 
     pub fn switches(self) -> &'static [Switch] {
+        // How the EQ is shown; the sound doesn't change.
+        const EQ: &[Switch] = &[Switch { name: "View", options: &["Sliders", "Graph"] }];
         const FILTER: &[Switch] = &[Switch { name: "Type", options: &["Low", "High", "Band", "Notch"] }];
         const SHAPER: &[Switch] = &[Switch { name: "Curve", options: &["Soft", "Hard", "Fold", "Rectify", "Square"] }];
         const TREMOLO: &[Switch] = &[Switch { name: "Wave", options: &["Sine", "Triangle", "Square", "Saw"] }];
         match self {
+            Kind::Eq => EQ,
             Kind::Filter => FILTER,
             Kind::Shaper => SHAPER,
             Kind::Tremolo => TREMOLO,
@@ -203,6 +215,11 @@ impl Node {
     /// or a hand-edited file), and clamps the rest into range.
     fn repair(&mut self) {
         let knobs = self.kind.knobs();
+        // The EQ was bass, middle, treble and a middle frequency; those don't
+        // map onto bands, so an old one comes back flat.
+        if self.kind == Kind::Eq && self.knobs.len() == 4 {
+            self.knobs.clear();
+        }
         self.knobs.resize(knobs.len(), 0.0);
         for (value, knob) in self.knobs.iter_mut().zip(knobs) {
             *value = if value.is_finite() { value.clamp(knob.min, knob.max) } else { knob.default };
@@ -238,7 +255,7 @@ impl Default for Graph {
         let gate = graph.add(Kind::Gate, [226.0, 40.0]);
         let shaper = graph.add(Kind::Shaper, [436.0, 120.0]);
         let eq = graph.add(Kind::Eq, [646.0, 40.0]);
-        let output = graph.add(Kind::Output, [856.0, 120.0]);
+        let output = graph.add(Kind::Output, [966.0, 120.0]);
         for (from, to) in [(input, gate), (gate, shaper), (shaper, eq), (eq, output)] {
             graph.connect(from, to, 0);
         }
@@ -411,6 +428,16 @@ mod tests {
         let mut graph = Graph::default();
         let input = graph.nodes.iter().find(|n| n.kind == Kind::Input).unwrap().id;
         assert!(!graph.remove(input));
+    }
+
+    #[test]
+    fn an_old_three_band_eq_comes_back_flat() {
+        let json = r#"{"nodes":[{"id":2,"kind":"Eq","pos":[0,0],"knobs":[3,-2,5,800],"switches":[]}],
+            "wires":[],"next_id":3}"#;
+        let graph: Graph = serde_json::from_str::<Graph>(json).unwrap().repair();
+        let eq = graph.nodes.iter().find(|n| n.kind == Kind::Eq).unwrap();
+        assert_eq!(eq.knobs, vec![0.0; EQ_BANDS.len()]);
+        assert_eq!(eq.switches, vec![0]);
     }
 
     #[test]

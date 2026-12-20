@@ -2,12 +2,16 @@
 //! wires you pull from an output to an input (ADR-0004). Painted here, since
 //! egui has no node editor, in the active visuals' colours.
 
-use crate::graph::{Graph, Kind, Node};
+use crate::dsp;
+use crate::graph::{EQ_BANDS, Graph, Kind, Node};
 use crate::knob;
 use egui::{Color32, Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 use std::collections::HashMap;
 
 const WIDTH: f32 = 196.0;
+/// The EQ, wide enough for a slider per band.
+const EQ_WIDTH: f32 = 306.0;
+const EQ_HEIGHT: f32 = 132.0;
 const HEADER: f32 = 28.0;
 const PORT: f32 = 6.0;
 const PORT_GAP: f32 = 26.0;
@@ -166,6 +170,131 @@ fn wire((from, out): (Pos2, Vec2), (to, into): (Pos2, Vec2), stroke: Stroke) -> 
     .into()
 }
 
+fn width(kind: Kind) -> f32 {
+    if kind == Kind::Eq { EQ_WIDTH } else { WIDTH }
+}
+
+/// The EQ's face: Sliders or Graph, a Reset, then a slider per band or the
+/// curve with a handle per band. Both set the same gains.
+fn eq(ui: &mut Ui, node: &mut Node, edits: &mut Vec<Edit>) {
+    let id = node.id;
+    let specs = node.kind.knobs();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let view = &node.kind.switches()[0];
+        for (option, label) in view.options.iter().enumerate() {
+            let on = node.switches[0] == option;
+            if ui.selectable_label(on, *label).clicked() && !on {
+                node.switches[0] = option;
+                edits.push(Edit::Switch { id, index: 0, value: option });
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let flat = node.knobs.iter().zip(specs).all(|(v, s)| *v == s.default);
+            let reset = ui.add_enabled(!flat, egui::Button::new("Reset")).on_hover_text("Every band back to 0 dB");
+            // Where tests find it.
+            ui.data_mut(|d| d.insert_temp(Id::new(("eq reset", id)), reset.id));
+            if reset.clicked() {
+                for (index, (value, spec)) in node.knobs.iter_mut().zip(specs).enumerate() {
+                    if *value != spec.default {
+                        *value = spec.default;
+                        edits.push(Edit::Knob { id, index, value: *value });
+                    }
+                }
+            }
+        });
+    });
+    ui.add_space(4.0);
+    let before = node.knobs.clone();
+    if node.switches[0] == 0 {
+        eq_sliders(ui, node);
+    } else {
+        eq_graph(ui, node);
+    }
+    for (index, (value, old)) in node.knobs.iter().zip(before).enumerate() {
+        if *value != old {
+            edits.push(Edit::Knob { id, index, value: *value });
+        }
+    }
+}
+
+fn eq_sliders(ui: &mut Ui, node: &mut Node) {
+    let specs = node.kind.knobs();
+    let column = ui.available_width() / specs.len() as f32;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (value, spec) in node.knobs.iter_mut().zip(specs) {
+            ui.allocate_ui_with_layout(vec2(column, EQ_HEIGHT), egui::Layout::top_down(egui::Align::Center), |ui| {
+                ui.spacing_mut().slider_width = EQ_HEIGHT - 22.0;
+                let slider =
+                    egui::Slider::new(value, spec.min..=spec.max).vertical().show_value(false).trailing_fill(true);
+                let response = ui.add(slider);
+                if response.double_clicked() {
+                    *value = spec.default;
+                }
+                response.on_hover_text(format!(
+                    "{} Hz: {} (double-click to reset)",
+                    spec.name,
+                    knob::format(spec, *value)
+                ));
+                ui.label(egui::RichText::new(spec.name).small());
+            });
+        }
+    });
+}
+
+fn eq_graph(ui: &mut Ui, node: &mut Node) {
+    let specs = node.kind.knobs();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), EQ_HEIGHT), Sense::hover());
+    let plot = rect.shrink2(vec2(0.0, 8.0)).with_max_y(rect.bottom() - 14.0);
+    let visuals = ui.visuals().clone();
+    let painter = ui.painter();
+    painter.rect_filled(rect, 4.0, visuals.extreme_bg_color);
+    // Bands that are boosted together sum past one band's range.
+    let range = 18.0;
+    let y_for = |db: f32| plot.center().y - (db / range).clamp(-1.0, 1.0) * plot.height() / 2.0;
+    let db_per_point = 2.0 * range / plot.height();
+    // Half an octave either side of the outer bands.
+    let (lo, hi) = ((EQ_BANDS[0] / 1.5).ln(), (EQ_BANDS[EQ_BANDS.len() - 1] * 1.5).ln());
+    let x_for = |f: f32| plot.left() + (f.ln() - lo) / (hi - lo) * plot.width();
+    let grid = Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color);
+    painter.hline(plot.x_range(), y_for(0.0), grid);
+    for (freq, spec) in EQ_BANDS.iter().zip(specs) {
+        painter.vline(x_for(*freq), plot.y_range(), Stroke::new(1.0, visuals.faint_bg_color));
+        painter.text(
+            pos2(x_for(*freq), rect.bottom() - 2.0),
+            egui::Align2::CENTER_BOTTOM,
+            spec.name,
+            egui::FontId::proportional(10.0),
+            visuals.weak_text_color(),
+        );
+    }
+    let accent = if node.bypass { visuals.weak_text_color() } else { visuals.selection.bg_fill };
+    let steps = 96;
+    let freqs = (0..=steps).map(|i| (lo + (hi - lo) * i as f32 / steps as f32).exp());
+    let curve = dsp::eq_response(&node.knobs, freqs.clone());
+    let points = freqs.zip(curve).map(|(f, db)| pos2(x_for(f), y_for(db))).collect();
+    painter.add(egui::Shape::line(points, Stroke::new(2.0, accent)));
+
+    for (index, ((value, spec), freq)) in node.knobs.iter_mut().zip(specs).zip(EQ_BANDS).enumerate() {
+        let at = pos2(x_for(freq), y_for(*value));
+        let handle = ui.interact(
+            Rect::from_center_size(at, Vec2::splat(16.0)),
+            Id::new(("eq band", node.id, index)),
+            Sense::click_and_drag(),
+        );
+        if handle.dragged() {
+            *value = (*value - handle.drag_delta().y * db_per_point).clamp(spec.min, spec.max);
+        }
+        if handle.double_clicked() {
+            *value = spec.default;
+        }
+        let lit = handle.hovered() || handle.dragged();
+        painter.circle(at, 5.0, if lit { accent } else { visuals.window_fill }, Stroke::new(1.5, accent));
+        handle.on_hover_text(format!("{} Hz: {} (double-click to reset)", spec.name, knob::format(spec, *value)));
+    }
+}
+
 /// A level meter, -60 to 0 dBFS, warning near the top.
 fn meter(ui: &mut Ui, level: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
@@ -182,7 +311,7 @@ fn meter(ui: &mut Ui, level: f32) {
 impl Editor {
     /// Adds a node, centred on `at` in canvas coordinates.
     fn add(&mut self, graph: &mut Graph, kind: Kind, at: Pos2) -> u32 {
-        let id = graph.add(kind, [at.x - WIDTH / 2.0, at.y - HEADER / 2.0]);
+        let id = graph.add(kind, [at.x - width(kind) / 2.0, at.y - HEADER / 2.0]);
         self.selected = Some(id);
         id
     }
@@ -238,7 +367,7 @@ impl Editor {
         }
 
         let rect_of = |sizes: &HashMap<u32, Vec2>, node: &Node| {
-            let size = sizes.get(&node.id).copied().unwrap_or(vec2(WIDTH, 120.0));
+            let size = sizes.get(&node.id).copied().unwrap_or(vec2(width(node.kind), 120.0));
             Rect::from_min_size(pos2(node.pos[0], node.pos[1]) + origin, size)
         };
 
@@ -373,6 +502,10 @@ impl Editor {
                 } else if node.kind == Kind::Output {
                     meter(ui, levels.output);
                 }
+                if node.kind == Kind::Eq {
+                    eq(ui, node, &mut edits);
+                    return;
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for (index, spec) in node.kind.knobs().iter().enumerate() {
@@ -395,7 +528,7 @@ impl Editor {
                 }
             });
             let height = content.response.rect.bottom() - rect.top() + 8.0;
-            self.sizes.insert(id, vec2(WIDTH, height.max(HEADER + PORT_GAP * node.kind.inputs() as f32)));
+            self.sizes.insert(id, vec2(width(node.kind), height.max(HEADER + PORT_GAP * node.kind.inputs() as f32)));
 
             // Ports last, so they're on top of the node.
             for port in 0..node.kind.inputs() {
@@ -642,6 +775,31 @@ mod tests {
         let knob = pos2(rect.left() + 10.0 + knob::SIZE.x / 2.0, rect.top() + HEADER + 30.0);
         rig.drag(knob, knob - vec2(0.0, 40.0));
         assert!(rig.edits.iter().any(|e| matches!(e, Edit::Knob { index: 0, .. })), "{:?}", rig.edits);
+    }
+
+    #[test]
+    fn an_eq_band_is_dragged_on_the_graph_and_reset() {
+        let mut graph = input_and_output();
+        let eq = graph.add(Kind::Eq, [300.0, 300.0]);
+        graph.node_mut(eq).unwrap().switches[0] = 1;
+        let mut rig = Rig::new(graph);
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        // The 1k handle sits on the 0 dB line, halfway down the plot.
+        let rect = rig.rect(Kind::Eq);
+        let widget = |id| rig.ctx.read_response(id).map(|r| r.rect.center());
+        let handle = widget(Id::new(("eq band", eq, 5))).expect("the 1k handle");
+        assert!(rect.contains(handle));
+        rig.drag(handle, handle - vec2(0.0, 30.0));
+        let boosted = rig.graph.node(eq).unwrap().knobs[5];
+        assert!(boosted > 3.0, "{boosted}");
+        assert!(rig.edits.contains(&Edit::Knob { id: eq, index: 5, value: boosted }));
+
+        let reset = rig.ctx.data(|d| d.get_temp::<Id>(Id::new(("eq reset", eq)))).expect("a Reset button");
+        let reset = rig.ctx.read_response(reset).expect("the Reset button").rect.center();
+        rig.button(reset, true);
+        rig.button(reset, false);
+        assert_eq!(rig.graph.node(eq).unwrap().knobs, vec![0.0; EQ_BANDS.len()]);
     }
 
     #[test]

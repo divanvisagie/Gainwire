@@ -5,7 +5,7 @@
 //! Nothing on the audio thread allocates or frees: plans, processors and
 //! their buffers are built on the UI thread and sent back there to drop.
 
-use crate::graph::{Graph, Kind, Node};
+use crate::graph::{EQ_BANDS, Graph, Kind, Node};
 use std::f32::consts::{PI, TAU};
 
 /// The most frames processed in one go; longer callbacks are split.
@@ -184,8 +184,6 @@ enum Shape {
     BandPass,
     Notch,
     Peak(f32),
-    LowShelf(f32),
-    HighShelf(f32),
 }
 
 impl Biquad {
@@ -206,25 +204,21 @@ impl Biquad {
                 let g = 10f32.powf(db / 40.0);
                 ([1.0 + alpha * g, -2.0 * cos, 1.0 - alpha * g], [1.0 + alpha / g, -2.0 * cos, 1.0 - alpha / g])
             }
-            Shape::LowShelf(db) | Shape::HighShelf(db) => {
-                let g = 10f32.powf(db / 40.0);
-                let k = 2.0 * g.sqrt() * alpha;
-                let s = if matches!(shape, Shape::HighShelf(_)) { -1.0 } else { 1.0 };
-                let b = [
-                    g * ((g + 1.0) - s * (g - 1.0) * cos + k),
-                    s * 2.0 * g * ((g - 1.0) - s * (g + 1.0) * cos),
-                    g * ((g + 1.0) - s * (g - 1.0) * cos - k),
-                ];
-                let a = [
-                    (g + 1.0) + s * (g - 1.0) * cos + k,
-                    -s * 2.0 * ((g - 1.0) + s * (g + 1.0) * cos),
-                    (g + 1.0) + s * (g - 1.0) * cos - k,
-                ];
-                (b, a)
-            }
         };
         self.b = [b[0] / a[0], b[1] / a[0], b[2] / a[0]];
         self.a = [a[1] / a[0], a[2] / a[0]];
+    }
+
+    /// The gain at `freq`, as a ratio.
+    fn gain_at(&self, freq: f32, rate: f32) -> f32 {
+        let w = TAU * freq / rate;
+        let (s1, c1) = w.sin_cos();
+        let (s2, c2) = (2.0 * w).sin_cos();
+        let [b0, b1, b2] = self.b;
+        let [a1, a2] = self.a;
+        let num = (b0 + b1 * c1 + b2 * c2).hypot(b1 * s1 + b2 * s2);
+        let den = (1.0 + a1 * c1 + a2 * c2).hypot(a1 * s1 + a2 * s2);
+        num / den
     }
 
     fn run(&mut self, x: f32) -> f32 {
@@ -236,25 +230,41 @@ impl Biquad {
     }
 }
 
+/// An octave wide, so neighbouring bands meet.
+const EQ_Q: f32 = std::f32::consts::SQRT_2;
+
+/// The graphic EQ's bands for these gains, in dB.
+fn eq_bands(gains: &[f32], rate: f32) -> [Biquad; EQ_BANDS.len()] {
+    let mut bands = [Biquad::default(); EQ_BANDS.len()];
+    for (band, (freq, gain)) in bands.iter_mut().zip(EQ_BANDS.iter().zip(gains)) {
+        band.set(Shape::Peak(*gain), *freq, EQ_Q, rate);
+    }
+    bands
+}
+
+/// What the EQ does to each of `freqs`, in dB, for drawing its curve.
+pub fn eq_response(gains: &[f32], freqs: impl Iterator<Item = f32>) -> Vec<f32> {
+    const RATE: f32 = 48000.0;
+    let bands = eq_bands(gains, RATE);
+    freqs.map(|f| bands.iter().map(|b| 20.0 * b.gain_at(f, RATE).log10()).sum()).collect()
+}
+
 struct Eq {
     rate: f32,
-    knobs: [f32; 4],
-    bands: [Biquad; 3],
+    bands: [Biquad; EQ_BANDS.len()],
 }
 
 impl Eq {
     fn new(rate: f32) -> Self {
-        Self { rate, knobs: [0.0, 0.0, 0.0, 800.0], bands: [Biquad::default(); 3] }
+        Self { rate, bands: eq_bands(&[0.0; EQ_BANDS.len()], rate) }
     }
 }
 
 impl Processor for Eq {
     fn set_knob(&mut self, index: usize, value: f32) {
-        self.knobs[index.min(3)] = value;
-        let [bass, mid, treble, freq] = self.knobs;
-        self.bands[0].set(Shape::LowShelf(bass), 120.0, 0.707, self.rate);
-        self.bands[1].set(Shape::Peak(mid), freq, 0.8, self.rate);
-        self.bands[2].set(Shape::HighShelf(treble), 3500.0, 0.707, self.rate);
+        if let (Some(band), Some(freq)) = (self.bands.get_mut(index), EQ_BANDS.get(index)) {
+            band.set(Shape::Peak(value), *freq, EQ_Q, self.rate);
+        }
     }
     fn process(&mut self, [a, _]: [&[f32]; 2], out: &mut [f32]) {
         for (o, x) in out.iter_mut().zip(a) {
@@ -631,6 +641,33 @@ mod tests {
             p.process([&input, &input], &mut out);
         }
         assert!(rms(&out) < rms(&input) * 0.05);
+    }
+
+    #[test]
+    fn a_boosted_eq_band_peaks_at_its_centre_and_a_flat_eq_is_unity() {
+        let flat = eq_response(&[0.0; 10], EQ_BANDS.into_iter());
+        assert!(flat.iter().all(|db| db.abs() < 0.01), "{flat:?}");
+        let mut gains = [0.0; 10];
+        gains[5] = 12.0;
+        let curve = eq_response(&gains, [1000.0, 62.5, 16000.0].into_iter());
+        assert!((curve[0] - 12.0).abs() < 0.2, "{curve:?}");
+        assert!(curve[1] < 0.5 && curve[2] < 0.5, "{curve:?}");
+
+        // And the processor does what the curve says.
+        let rate = 48_000.0;
+        let mut node = Node::new(1, Kind::Eq, [0.0, 0.0]);
+        node.knobs = gains.to_vec();
+        let mut p = processor(&node, rate);
+        // Whole cycles in a block, so blocks join without a step.
+        let freq = rate / BLOCK as f32 * 11.0;
+        let input = sine(BLOCK, freq, rate);
+        let mut out = vec![0.0; BLOCK];
+        for _ in 0..8 {
+            p.process([&input, &input], &mut out);
+        }
+        let db = 20.0 * (rms(&out) / rms(&input)).log10();
+        let expected = eq_response(&gains, [freq].into_iter())[0];
+        assert!((db - expected).abs() < 0.1, "{db} against {expected}");
     }
 
     #[test]
