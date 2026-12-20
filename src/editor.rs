@@ -12,7 +12,9 @@ const WIDTH: f32 = 196.0;
 /// The EQ, wide enough for a slider per band.
 const EQ_WIDTH: f32 = 306.0;
 const EQ_HEIGHT: f32 = 132.0;
-const HEADER: f32 = 28.0;
+/// The title bar: a row of HEADER_ROW, padded inside it.
+const HEADER: f32 = 34.0;
+const HEADER_ROW: f32 = 22.0;
 const PORT: f32 = 6.0;
 const PORT_GAP: f32 = 26.0;
 
@@ -484,14 +486,18 @@ impl Editor {
                 visuals.widgets.inactive.weak_bg_fill,
             );
 
-            let inner = rect.shrink2(vec2(10.0, 4.0));
+            let inner = rect.shrink2(vec2(10.0, (HEADER - HEADER_ROW) / 2.0));
             let content = ui.scope_builder(UiBuilder::new().max_rect(inner).id_salt(("node ui", id)), |ui| {
                 ui.set_clip_rect(canvas.intersect(ui.clip_rect()));
                 // Selectable labels would take the drag that moves the node.
                 ui.style_mut().interaction.selectable_labels = false;
                 ui.set_width(inner.width());
                 ui.horizontal(|ui| {
-                    ui.set_height(HEADER - 8.0);
+                    // The row's own sizes, whatever the skin pads buttons by, so
+                    // the buttons sit inside the title bar with room around them.
+                    ui.set_height(HEADER_ROW);
+                    ui.spacing_mut().button_padding.y = 2.0;
+                    ui.spacing_mut().interact_size.y = HEADER_ROW - 4.0;
                     let title = egui::RichText::new(node.kind.name()).strong();
                     ui.label(if node.bypass { title.weak() } else { title }).on_hover_text(node.kind.about());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -505,7 +511,7 @@ impl Editor {
                         }
                     });
                 });
-                ui.add_space(4.0);
+                ui.add_space(8.0);
                 if node.kind == Kind::Input {
                     meter(ui, levels.input);
                 } else if node.kind == Kind::Output {

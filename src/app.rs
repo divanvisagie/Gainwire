@@ -275,6 +275,7 @@ impl App {
             }
             let rest = egui::vec2(ui.available_width(), height);
             ui.allocate_ui_with_layout(rest, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(10.0);
                 if let Some(error) = &self.engine_error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 } else if let Some(e) = &self.engine {
