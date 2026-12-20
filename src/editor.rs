@@ -553,9 +553,13 @@ impl Editor {
                 }
             });
             // The node grows to hold what's in it, rather than clipping it.
+            // Only by what sticks out past the inside: what fills the width
+            // fills it whatever it is, and rounding to pixels mustn't count.
             let used = content.response.rect;
+            let over = used.right() - inner.right();
+            let grown = if over > 1.0 { (rect.width() + over).ceil() } else { rect.width() };
             let size = vec2(
-                width(node.kind).max(used.right() - rect.left() + 10.0).ceil(),
+                width(node.kind).max(grown),
                 (used.bottom() - rect.top() + 8.0).max(HEADER + PORT_GAP * node.kind.inputs() as f32),
             );
             if self.sizes.insert(id, size).is_some_and(|old| (old - size).length() > 0.5) {
@@ -821,6 +825,34 @@ mod tests {
         assert!(grown > WIDTH, "{grown}");
         rig.frame(vec![]);
         assert_eq!(rig.rect(Kind::Output).width(), grown, "it settles");
+    }
+
+    #[test]
+    fn every_node_settles_at_a_width() {
+        let mut graph = input_and_output();
+        for (i, kind) in Kind::PALETTE.into_iter().enumerate() {
+            // Off whole points, as dragging leaves them.
+            graph.add(kind, [(i % 4) as f32 * 340.0 + 0.37, 200.3 + (i / 4) as f32 * 260.0]);
+        }
+        // In every built-in skin, since they pad things differently, and at
+        // scales where layout rounds to pixels that aren't whole points.
+        let (skins, _) = patina::skin::load_all(patina::skin::BUILT_IN, &[]);
+        for (skin, scale) in skins.iter().flat_map(|s| [1.0, 1.25, 1.5].map(|z| (s, z))) {
+            let mut rig = Rig::new(graph.clone());
+            skin.apply(&rig.ctx);
+            rig.ctx.set_zoom_factor(scale);
+            for _ in 0..3 {
+                rig.frame(vec![]);
+            }
+            let before = rig.editor.sizes.clone();
+            for _ in 0..20 {
+                rig.frame(vec![]);
+            }
+            for node in &rig.graph.nodes {
+                let (a, b) = (before[&node.id], rig.editor.sizes[&node.id]);
+                assert_eq!(a, b, "{:?} in {} at {scale} went from {a:?} to {b:?}", node.kind, skin.name);
+            }
+        }
     }
 
     #[test]
