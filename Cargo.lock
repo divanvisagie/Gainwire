@@ -2983,9 +2983,9 @@ dependencies = [
 
 [[package]]
 name = "patina-ui"
-version = "0.1.20"
+version = "0.1.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e3eca4584545fe4426de502e8783a315174949bef262db5e136ce72285a0735"
+checksum = "fe4e91936ffd47ce5bc4cbf839d5c7496b8054ee0e163bb9f3cc9b3940e07986"
 dependencies = [
  "dirs",
  "egui",
